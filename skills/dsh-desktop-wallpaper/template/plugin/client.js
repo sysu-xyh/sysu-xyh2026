@@ -19,48 +19,136 @@ window.__ModuleLoader__.load({
     var VIDEO_URL = 'http://127.0.0.1:8787/wallpaper.mp4';
     var POSTER_URL = 'http://127.0.0.1:8787/wallpaper.webp';
 
-    var LAYER_CSS =
-      'html{background-color:#05070c !important}' +
-      '#dsh-live-wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#05070c}' +
-      '#dsh-live-wallpaper video,#dsh-live-wallpaper img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}' +
-      '#dsh-live-wallpaper .scrim{position:absolute;inset:0;' +
-      'background:linear-gradient(90deg, rgba(4,6,11,.34) 0%, rgba(4,6,11,.20) 40%, rgba(4,6,11,.10) 70%, rgba(4,6,11,.22) 100%),' +
-      'linear-gradient(180deg, rgba(4,6,11,.30) 0%, rgba(4,6,11,.06) 22%, rgba(4,6,11,.08) 72%, rgba(4,6,11,.40) 100%)}';
+    // Surface opacities. Override them in cordis.patch.yml (no code edit needed):
+    //   config: { frame: 0.42, sidebar: 0.40, center: 0.34, scrim: 1 }
+    var DEFAULT_OPTS = { frame: 0.42, sidebar: 0.40, center: 0.34, scrim: 1 };
+    var opts = null;
 
-    var ON_CSS =
-      'html,body{background:transparent !important}' +
-      '[class*="_frame"]{background-color:rgba(27,27,28,.42) !important}' +
-      '[class*="_sidebarCol"]{background-color:rgba(27,27,28,.40) !important}' +
-      '[class*="_centerCol"]{background-color:rgba(21,21,23,.34) !important}' +
-      '[class*="_root"]{background-color:transparent !important}' +
-      '[class*="_emptyTabHost"]{background-color:transparent !important}' +
-      ':root{--dsw-alias-bg-base:rgba(5,7,12,.45) !important;' +
-      '--dsw-alias-bg-layer-1:rgba(9,12,19,.55) !important;' +
-      '--dsw-alias-bg-layer-2:rgba(11,14,22,.70) !important}';
+    function normOpts(raw) {
+      var k, v, out = {};
+      for (k in DEFAULT_OPTS) out[k] = DEFAULT_OPTS[k];
+      if (raw && typeof raw === 'object') {
+        for (k in DEFAULT_OPTS) {
+          if (!Object.prototype.hasOwnProperty.call(DEFAULT_OPTS, k)) continue;
+          v = Number(raw[k]);
+          if (!isFinite(v)) continue;
+          out[k] = (k === 'scrim') ? Math.max(0, Math.min(2, v)) : Math.max(0, Math.min(1, v));
+        }
+      }
+      return out;
+    }
+    function n2(x) { return (Math.round(x * 100) / 100).toString(); }
+
+    function layerCss(o) {
+      var s = o.scrim;
+      return 'html{background-color:#05070c !important}' +
+        '#dsh-live-wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#05070c}' +
+        '#dsh-live-wallpaper video,#dsh-live-wallpaper img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}' +
+        '#dsh-live-wallpaper .scrim{position:absolute;inset:0;' +
+        'background:linear-gradient(90deg, rgba(4,6,11,' + n2(.34 * s) + ') 0%, rgba(4,6,11,' + n2(.20 * s) + ') 40%, ' +
+        'rgba(4,6,11,' + n2(.10 * s) + ') 70%, rgba(4,6,11,' + n2(.22 * s) + ') 100%),' +
+        'linear-gradient(180deg, rgba(4,6,11,' + n2(.30 * s) + ') 0%, rgba(4,6,11,' + n2(.06 * s) + ') 22%, ' +
+        'rgba(4,6,11,' + n2(.08 * s) + ') 72%, rgba(4,6,11,' + n2(.40 * s) + ') 100%)}';
+    }
+
+    function onCss(o) {
+      return 'html,body{background:transparent !important}' +
+        '[class*="_frame"]{background-color:rgba(27,27,28,' + n2(o.frame) + ') !important}' +
+        '[class*="_sidebarCol"]{background-color:rgba(27,27,28,' + n2(o.sidebar) + ') !important}' +
+        '[class*="_centerCol"]{background-color:rgba(21,21,23,' + n2(o.center) + ') !important}' +
+        '[class*="_root"]{background-color:transparent !important}' +
+        '[class*="_emptyTabHost"]{background-color:transparent !important}' +
+        ':root{--dsw-alias-bg-base:rgba(5,7,12,' + n2(Math.min(1, o.frame + .03)) + ') !important;' +
+        '--dsw-alias-bg-layer-1:rgba(9,12,19,' + n2(Math.min(1, o.sidebar + .15)) + ') !important;' +
+        '--dsw-alias-bg-layer-2:rgba(11,14,22,' + n2(Math.min(1, o.center + .36)) + ') !important}';
+    }
+
+    // ---- persisted user overrides (localStorage), merged over config ----
+    var STORE_KEY = 'dsh.wallpaper.settings.v1';
+
+    function readStore() {
+      try {
+        var raw = window.localStorage.getItem(STORE_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    }
+    function writeStore(o) {
+      try {
+        window.localStorage.setItem(STORE_KEY, JSON.stringify({ frame: o.frame, sidebar: o.sidebar, center: o.center, scrim: o.scrim }));
+      } catch (e) { /* private mode / quota: settings just will not persist */ }
+    }
+    function mergeOpts(base, over) {
+      var out = {}, k;
+      for (k in DEFAULT_OPTS) out[k] = base[k];
+      if (over && typeof over === 'object') {
+        for (k in DEFAULT_OPTS) {
+          if (!Object.prototype.hasOwnProperty.call(over, k)) continue;
+          var v = Number(over[k]);
+          if (isFinite(v)) out[k] = v;
+        }
+      }
+      return normOpts(out);
+    }
 
     var PILL_CSS =
-      '#dsh-wallpaper-pill{position:fixed;left:10px;bottom:10px;z-index:2147483000;' +
-      'display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;' +
-      'background:rgba(8,10,16,.82);border:1px solid rgba(120,170,255,.35);color:#cfe3ff;' +
-      'font:11px/1.4 ui-monospace,Consolas,monospace;cursor:pointer;user-select:none;' +
-      'backdrop-filter:blur(4px)}' +
-      '#dsh-wallpaper-pill:hover{background:rgba(14,18,28,.92)}' +
-      '#dsh-wallpaper-pill b{color:#8fd0ff;font-weight:600}';
+      '#dsh-wp-dock{position:fixed;right:12px;bottom:12px;z-index:2147483000;' +
+      'font:11px/1.45 ui-monospace,Consolas,monospace;color:#cfe3ff;user-select:none;' +
+      'display:flex;flex-direction:column;align-items:flex-end;gap:6px}' +
+      // collapsed pill
+      '#dsh-wp-dock .pill{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;' +
+      'background:rgba(8,10,16,.82);border:1px solid rgba(120,170,255,.35);cursor:pointer;' +
+      'backdrop-filter:blur(6px);transition:background .15s}' +
+      '#dsh-wp-dock .pill:hover{background:rgba(14,18,28,.95)}' +
+      '#dsh-wp-dock .pill b{color:#8fd0ff;font-weight:600}' +
+      '#dsh-wp-dock .pill .dot{width:6px;height:6px;border-radius:50%;background:#5cf08a;box-shadow:0 0 6px #5cf08a}' +
+      '#dsh-wp-dock.off .pill .dot{background:#7a8497;box-shadow:none}' +
+      '#dsh-wp-dock .pill .caret{opacity:.55;font-size:9px}' +
+      // expanded panel
+      '#dsh-wp-dock .panel{display:none;width:236px;padding:10px 12px 11px;border-radius:12px;' +
+      'background:rgba(8,10,16,.9);border:1px solid rgba(120,170,255,.3);backdrop-filter:blur(10px);' +
+      'box-shadow:0 10px 30px rgba(0,0,0,.45)}' +
+      '#dsh-wp-dock.open .panel{display:block}' +
+      '#dsh-wp-dock .panel h4{margin:0 0 9px;font-size:11px;font-weight:600;color:#8fd0ff;letter-spacing:.06em}' +
+      '#dsh-wp-dock .row{display:flex;align-items:center;gap:8px;margin:7px 0}' +
+      '#dsh-wp-dock .row label{flex:0 0 62px;opacity:.8}' +
+      '#dsh-wp-dock .row input[type=range]{flex:1;height:14px;accent-color:#6cb6ff;cursor:pointer}' +
+      '#dsh-wp-dock .row .val{flex:0 0 34px;text-align:right;color:#8fd0ff}' +
+      '#dsh-wp-dock .actions{display:flex;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(120,170,255,.18)}' +
+      '#dsh-wp-dock .actions button{flex:1;padding:4px 0;border-radius:6px;font:11px/1.4 ui-monospace,Consolas,monospace;' +
+      'color:#cfe3ff;background:rgba(90,140,220,.18);border:1px solid rgba(120,170,255,.3);cursor:pointer}' +
+      '#dsh-wp-dock .actions button:hover{background:rgba(90,140,220,.34)}' +
+      '#dsh-wp-dock .hint{margin-top:7px;opacity:.5;font-size:10px;line-height:1.4}';
 
     return {
       inject: [],
       apply(ctx) {
         var layer = null, layerStyle = null, onStyle = null, pillStyleEl = null, pill = null;
+        var dock = null, panel = null, dockOpen = false, sliders = {}, saveTimer = null;
         var video = null, poster = null, retryTimer = null, gestureHooked = false;
         var disposed = false, on = true, state = 'init';
 
+        var cfgOpts = null;
+        try { cfgOpts = normOpts(ctx && ctx.config); } catch (e) { cfgOpts = normOpts(null); }
+        opts = mergeOpts(cfgOpts, readStore());
+        var LAYER_CSS = layerCss(opts);
+        var ON_CSS = onCss(opts);
+
         function log() { console.log.apply(console, ['[dsh-wallpaper]'].concat([].slice.call(arguments))); }
+
+        // Recompute every generated rule after a slider move. Only the two
+        // <style> texts change, so nothing is re-created and playback is untouched.
+        function restyle() {
+          opts = normOpts(opts);
+          if (layerStyle) layerStyle.textContent = layerCss(opts);
+          if (onStyle) onStyle.textContent = onCss(opts);
+          paint();
+        }
 
         function ensureOnStyle() {
           if (!onStyle) {
             onStyle = document.createElement('style');
             onStyle.id = 'dsh-live-wallpaper-on';
-            onStyle.textContent = ON_CSS;
+            onStyle.textContent = onCss(opts);
             (document.head || document.documentElement).appendChild(onStyle);
           }
         }
@@ -75,21 +163,128 @@ window.__ModuleLoader__.load({
             ? (video.videoWidth + 'x' + video.videoHeight)
             : (state === 'blocked' ? 'autoplay blocked' : 'loading');
           var suffix = state === 'blocked' ? ' - click anywhere' : (state === 'source' ? ' - video source down' : '');
-          pill.innerHTML = '<b>wallpaper</b> ' + (on ? 'ON' : 'OFF') + (on ? ' \u00b7 ' + view + suffix : ' (click)') + (on ? ' (click)' : '');
+          if (dock) dock.className = (dockOpen ? 'open' : '') + (on ? '' : ' off');
+          pill.innerHTML = '<span class="dot"></span><b>wallpaper</b> ' + (on ? 'ON' : 'OFF') +
+            (on ? ' \u00b7 ' + view + suffix : '') +
+            ' <span class="caret">' + (dockOpen ? '\u25be' : '\u25b4') + '</span>';
+          pill.title = 'wallpaper ' + (on ? 'ON' : 'OFF') + ' \u00b7 frame ' + opts.frame + ' / sidebar ' + opts.sidebar +
+            ' / center ' + opts.center + ' / scrim ' + opts.scrim + '\nclick to ' + (dockOpen ? 'collapse' : 'open the controls');
         }
 
         function ensurePill() {
-          if (pill || !document.body) return;
+          if (dock || !document.body) return;
           pillStyleEl = document.createElement('style');
           pillStyleEl.id = 'dsh-live-wallpaper-pill-style';
           pillStyleEl.textContent = PILL_CSS;
           (document.head || document.documentElement).appendChild(pillStyleEl);
+
+          dock = document.createElement('div');
+          dock.id = 'dsh-wp-dock';
+
           pill = document.createElement('div');
-          pill.id = 'dsh-wallpaper-pill';
-          pill.title = 'click to toggle the Harness wallpaper';
-          pill.addEventListener('click', function () { if (on) turnOff(); else turnOn(); });
-          document.body.appendChild(pill);
+          pill.className = 'pill';
+          pill.title = 'click: expand the wallpaper controls';
+          pill.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            dockOpen = !dockOpen;
+            dock.className = dockOpen ? 'open' : '';
+            if (!dockOpen) dock.className = on ? '' : 'off';
+            paint();
+          });
+
+          panel = document.createElement('div');
+          panel.className = 'panel';
+          panel.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+          var h = document.createElement('h4');
+          h.textContent = 'WALLPAPER';
+          panel.appendChild(h);
+
+          [
+            { k: 'frame', label: '主框架', min: 0, max: 100 },
+            { k: 'sidebar', label: '侧栏', min: 0, max: 100 },
+            { k: 'center', label: '对话区', min: 0, max: 100 },
+            { k: 'scrim', label: '暗压', min: 0, max: 200 },
+          ].forEach(function (spec) {
+            var row = document.createElement('div');
+            row.className = 'row';
+            var lab = document.createElement('label');
+            lab.textContent = spec.label;
+            var input = document.createElement('input');
+            input.type = 'range';
+            input.min = String(spec.min);
+            input.max = String(spec.max);
+            input.step = '1';
+            input.value = String(Math.round(opts[spec.k] * 100));
+            var val = document.createElement('div');
+            val.className = 'val';
+            val.textContent = input.value + '%';
+            input.addEventListener('input', function () {
+              opts[spec.k] = Number(input.value) / 100;
+              val.textContent = input.value + '%';
+              restyle();
+              // debounce: 'input' fires continuously while dragging, 'change' may not
+              // fire at all in some hosts, so persist here with a short delay.
+              if (saveTimer) clearTimeout(saveTimer);
+              saveTimer = setTimeout(function () { saveTimer = null; writeStore(opts); }, 300);
+            });
+            input.addEventListener('change', function () {
+              if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+              writeStore(opts);
+            });
+            sliders[spec.k] = { input: input, val: val };
+            row.appendChild(lab); row.appendChild(input); row.appendChild(val);
+            panel.appendChild(row);
+          });
+
+          var actions = document.createElement('div');
+          actions.className = 'actions';
+          var reset = document.createElement('button');
+          reset.textContent = '恢复默认';
+          reset.title = 'reset to the values in cordis.patch.yml';
+          reset.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            opts = mergeOpts(cfgOpts, null);
+            syncSliders();
+            try { window.localStorage.removeItem(STORE_KEY); } catch (e) {}
+            restyle();
+          });
+          var hide = document.createElement('button');
+          hide.textContent = on ? '关闭壁纸' : '开启壁纸';
+          hide.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            if (on) turnOff(); else turnOn();
+            hide.textContent = on ? '关闭壁纸' : '开启壁纸';
+          });
+          actions.appendChild(reset);
+          actions.appendChild(hide);
+          panel.appendChild(actions);
+
+          var hint = document.createElement('div');
+          hint.className = 'hint';
+          hint.textContent = '数值越小越透 · 自动记住';
+          panel.appendChild(hint);
+
+          dock.appendChild(panel);
+          dock.appendChild(pill);
+          document.body.appendChild(dock);
+
+          document.addEventListener('click', function () {
+            if (!dockOpen) return;
+            dockOpen = false;
+            dock.className = on ? '' : 'off';
+            paint();
+          });
+
           paint();
+        }
+
+        function syncSliders() {
+          for (var k in sliders) {
+            if (!Object.prototype.hasOwnProperty.call(sliders, k)) continue;
+            sliders[k].input.value = String(Math.round(opts[k] * 100));
+            sliders[k].val.textContent = sliders[k].input.value + '%';
+          }
         }
 
         // ---------------- playback with a gesture fallback ----------------
@@ -241,7 +436,7 @@ window.__ModuleLoader__.load({
 
         // NOTE: deliberately NO ctx.effect(teardown) here: the app releases this client
         // entry shortly after activation, and a teardown effect would remove the layer.
-        log('live wallpaper v1.6 installed; readyState = ' + document.readyState);
+        log('live wallpaper v1.8 installed; readyState = ' + document.readyState);
       },
     };
   },

@@ -52,7 +52,7 @@ description: Use when someone wants an animated/live wallpaper, background video
 **本 skill 不附带任何壁纸素材**：`client.js` 里的 `VIDEO_URL` / `POSTER_URL` 是占位地址。
 素材通常来自 **Wallpaper Engine 创意工坊**（Steam AppID `431960`），流程是**引导用户自己完成**：
 
-1. **先拿到壁纸链接（最准的一步）**：让用户在 Steam 的壁纸页面点右上角 **分享（share）** 按钮
+1. **先拿到壁纸链接（最准的一步）**：让用户在 Steam 的壁纸页面点下上角 **分享（share）** 按钮
    —— 它就挨着 **“留言 / 评论”** 入口（网页标记 `id="ShareItemBtn"`）；弹窗里的 **页面链接 / 复制链接**
    就是该壁纸 URL（一般点了就直接复制）。请用户把整条链接粘给你，你再取 `?id=<数字>`。
    > 如果用户已经在浏览器里打开该页面，直接复制地址栏里的 `.../sharedfiles/filedetails/?id=<id>` 也一样。
@@ -152,7 +152,7 @@ $env:ELECTRON_RUN_AS_NODE='1'
 
 > **工作目录必须是 profile 目录**，否则会得到误导性的 `ERR_MODULE_NOT_FOUND`。
 
-最后让用户**普通方式重启一次**应用：左下角应出现胶囊 `wallpaper ON · live <W>x<H> (click)`。
+最后让用户**普通方式重启一次**应用：右下角应出现胶囊 `● wallpaper ON · <W>x<H> ▴`，点开是透明度面板。
 
 ## 插件设计要点（模板已按此实现）
 
@@ -179,13 +179,26 @@ html,body{background:transparent !important}
 
 这三个 alpha 越小越透（文字对比度越低）。改完刷新页面即生效。
 
-### 调透明度（插件 1.7.0 起不用改代码）
+### 调透明度（1.8.0 起：右下角胶囊直接拖）
 
-三个 alpha 和暗压倍率都做成了**配置项**，写在 profile 的 `package.json` 里（`dsh.profile.bundles` 的 insert 项可以带 `config`）：
+插件在**右下角**放了一个胶囊 `● wallpaper ON · 1920x1080 ▴`，点开就是一个控制面板：
 
-```json
-"bundles": [...],
-// 或者写在插件自己的 cordis.patch.yml 里：
+| 控件 | 作用 |
+|---|---|
+| 主框架 / 侧栏 / 对话区 | 三个面板的不透明度，**百分比越小越透** |
+| 暗压 | 壁纸上的暗压层倍率 0–200%，壁纸偏亮（白天场景）时调高，文字立刻好读 |
+| 恢复默认 | 回到 `cordis.patch.yml` 里配置的值 |
+| 关闭壁纸 / 开启壁纸 | 等同于原来的点击开关 |
+
+- 拖动**即时生效**（只改两个 `<style>` 节点的 textContent，不重建图层、不打断视频）。
+- 数值**自动记住**：写在 `localStorage["dsh.wallpaper.settings.v1"]`，下次打开窗口自动套用；`恢复默认`会同时清掉。
+- 优先级：**localStorage（手动拖过的）> `cordis.patch.yml` 的 `config` > 内置 `DEFAULT_OPTS`**。
+- 点面板外面收起；胶囊 hover 有 title 显示当前四个值。
+
+想直接写死（不经过界面）仍可配置：
+
+```yaml
+# 写在哪里都行：插件包内 cordis.patch.yml，或 profile package.json 的 insert 项
 - insert:
     - id: dsh-wallpaper-live
       name: '@local/dsh-wallpaper-live'
@@ -197,10 +210,11 @@ html,body{background:transparent !important}
 ```
 
 - **值越小 → 壁纸越透**，但文字对比度越差；`frame` 掉到 0.2 以下时深色壁纸上的浅色文字会开始吃力。
-- `scrim` 是乘在壁纸上的暗压层：壁纸本身很亮（比如白天场景）时把它调到 `1.4`–`1.8`，文字立刻好读，代价是画面变闷。
-- 建议起点：想明显看见壁纸就用 `frame 0.30 / sidebar 0.28 / center 0.22`；想安静当背景就用 `0.55 / 0.52 / 0.45`。
-- 改完**关闭并重新打开窗口**（不是刷新页面）才生效：配置在插件激活时读入。悬停左下角胶囊会显示当前生效的四个值。
-- 实现：`client.js` 里 `DEFAULT_OPTS` 是默认值，`apply(ctx)` 开头 `normOpts(ctx.config)` 读入并 clamp（alpha 夹到 0–1，`scrim` 夹到 0–2，非法值回落默认），CSS 由 `layerCss(opts)` / `onCss(opts)` 现拼。
+- 建议起点：想明显看见壁纸 `0.30 / 0.28 / 0.22`；安静当背景 `0.55 / 0.52 / 0.45`。
+- 改配置文件后要**关闭并重新打开窗口**才生效（界面里拖动则即时生效）。
+- 实现：`DEFAULT_OPTS` 是默认值，`apply(ctx)` 里 `mergeOpts(normOpts(ctx.config), readStore())` 合成；alpha clamp 到 0–1、`scrim` clamp 到 0–2，非法值回落默认；`restyle()` 重算并刷新两个 `<style>`。
+
+> 注意：写 `client.js` / `package.json` 时**不要带 BOM**（PowerShell 的 `Set-Content -Encoding UTF8` 会写 BOM）。JSON 带 BOM 会让 `JSON.parse` 直接抛错，插件起不来。写完用 `[System.IO.File]::WriteAllText($p,$text,(New-Object System.Text.UTF8Encoding $false))` 落盘。
 
 ## 视频/图片怎么接进插件（素材来源见上一节）
 

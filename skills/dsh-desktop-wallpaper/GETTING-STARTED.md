@@ -62,10 +62,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\sysu-repo\skills\
 
 | 动作 | 怎么做 |
 |---|---|
-| 看壁纸 | 正常启动 Harness（桌面/开始菜单图标），左下角出现 `wallpaper ON · live <W>x<H>` |
-| 开关壁纸 | 点左下角那个胶囊（关闭会精确还原原来的不透明界面） |
+| 看壁纸 | 正常启动 Harness（桌面/开始菜单图标），右下角出现胶囊 `● wallpaper ON · <W>x<H> ▴` |
+| 开关壁纸 | 点右下角胶囊展开面板，里面有开/关按钮；也可以直接点胶囊…展开后点「关闭壁纸」（关闭会精确还原原来的不透明界面） |
 | 换壁纸 | 让 Agent 走"复制链接 → 定位 → 改 `client.js` 的 `VIDEO_URL`" |
-| 调节透明度 | 在插件 `cordis.patch.yml` 里给条目加 `config: { frame, sidebar, center, scrim }`，改完关掉窗口重开；悬停胶囊可看当前值 |
+| 调节透明度 | 点右下角胶囊展开面板，拖四个滑块，即时生效且自动记住；也可在 `cordis.patch.yml` 的 `config` 里写死默认值 |
 
 ---
 

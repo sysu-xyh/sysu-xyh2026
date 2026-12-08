@@ -1,3 +1,11 @@
 - insert:
     - id: dsh-wallpaper-live
       name: '@local/dsh-wallpaper-live'
+      config:
+        # 界面面板的不透明度（0 = 完全透明，1 = 完全不透明）。
+        # 0.30 偏透、0.42 是默认值、0.55 偏实 —— 玻璃感越强，文字对比度越低。
+        frame: 0.42
+        sidebar: 0.40
+        center: 0.34
+        # 壁纸上统一的暗压层强度倍率（1 = 默认，0 = 不加暗压，2 = 加倍）。
+        scrim: 1

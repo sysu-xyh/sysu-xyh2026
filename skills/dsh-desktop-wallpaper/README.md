@@ -45,7 +45,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1
 > 包只在 `dependencies` 里、不在 `bundles` 里，**不会报错、不会进启动报错列表、不留任何日志**——壁纸就是不出现。
 > 排查时先看 `bundles`，`import()` 成功不能证明它会加载（`reference/failure-modes.md` 第 8 条）。
 
-装完**普通方式重启一次** DSH，左下角会出现：
+装完**普通方式重启一次** DSH，右下角会出现：
 
 ```
 wallpaper ON · live 3840x2160 (click)
@@ -83,9 +83,9 @@ wallpaper ON · live 3840x2160 (click)
   再把 `template/plugin/client.js` 里的 `VIDEO_URL` / `POSTER_URL` 指过去。
   服务没起时只显示静态封面（**降级必须保留**，别让它白屏或报错）。
 - **静态图**：直接把 data URL / 本地 URL 用作 `background-image`，不需要服务。
-- **透明度**：不用改代码（1.7.0 起）。在插件的 `cordis.patch.yml` 里给条目加 `config`：
+- **透明度**：点右下角胶囊拖滑块即可（1.8.0 起），即时生效、自动记住。想改默认值就在 `cordis.patch.yml` 里给条目加 `config`：
   `frame / sidebar / center`（0–1，越小越透）和 `scrim`（暗压倍率，0–2）。
-  改完**关掉再打开窗口**生效，悬停左下角胶囊可看当前值。详见 `SKILL.md` 的“调透明度”。
+  改完**关掉再打开窗口**生效，或用右下角胶囊里的滑块即时调。详见 `SKILL.md` 的“调透明度”。
 
 ## 三个最容易踩的坑（务必读）
 
