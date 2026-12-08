@@ -20,8 +20,10 @@ window.__ModuleLoader__.load({
     var POSTER_URL = 'http://127.0.0.1:8787/wallpaper.webp';
 
     // Surface opacities. Override them in cordis.patch.yml (no code edit needed):
-    //   config: { frame: 0.42, sidebar: 0.40, center: 0.34, scrim: 1 }
-    var DEFAULT_OPTS = { frame: 0.42, sidebar: 0.40, center: 0.34, scrim: 1 };
+    //   config: { frame: 0.42, sidebar: 0.40, center: 0.34, dock: 0.34, scrim: 1 }
+    // `dock` is the conversation footer strip (the composer bar under the transcript);
+    // it is painted by tabHost/dockScrim, which the other four keys do not reach.
+    var DEFAULT_OPTS = { frame: 0.42, sidebar: 0.40, center: 0.34, dock: 0.34, scrim: 1 };
     var opts = null;
 
     function normOpts(raw) {
@@ -56,6 +58,11 @@ window.__ModuleLoader__.load({
         '[class*="_frame"]{background-color:rgba(27,27,28,' + n2(o.frame) + ') !important}' +
         '[class*="_sidebarCol"]{background-color:rgba(27,27,28,' + n2(o.sidebar) + ') !important}' +
         '[class*="_centerCol"]{background-color:rgba(21,21,23,' + n2(o.center) + ') !important}' +
+        // conversation footer: tabHost paints bg-base as a shorthand (which wins over
+        // token overrides), and dockScrim lays a 72% veil on top of the composer.
+        '[class*="_tabHost"]{background-color:rgba(21,21,23,' + n2(o.dock) + ') !important}' +
+        '[class*="_dockScrim"]{background:rgba(5,7,12,' + n2(Math.min(1, o.dock + .16)) + ') !important;' +
+        'backdrop-filter:none !important}' +
         '[class*="_root"]{background-color:transparent !important}' +
         '[class*="_emptyTabHost"]{background-color:transparent !important}' +
         ':root{--dsw-alias-bg-base:rgba(5,7,12,' + n2(Math.min(1, o.frame + .03)) + ') !important;' +
@@ -74,7 +81,7 @@ window.__ModuleLoader__.load({
     }
     function writeStore(o) {
       try {
-        window.localStorage.setItem(STORE_KEY, JSON.stringify({ frame: o.frame, sidebar: o.sidebar, center: o.center, scrim: o.scrim }));
+        window.localStorage.setItem(STORE_KEY, JSON.stringify({ frame: o.frame, sidebar: o.sidebar, center: o.center, dock: o.dock, scrim: o.scrim }));
       } catch (e) { /* private mode / quota: settings just will not persist */ }
     }
     function mergeOpts(base, over) {
@@ -204,6 +211,7 @@ window.__ModuleLoader__.load({
             { k: 'frame', label: '主框架', min: 0, max: 100 },
             { k: 'sidebar', label: '侧栏', min: 0, max: 100 },
             { k: 'center', label: '对话区', min: 0, max: 100 },
+            { k: 'dock', label: '输入栏', min: 0, max: 100 },
             { k: 'scrim', label: '暗压', min: 0, max: 200 },
           ].forEach(function (spec) {
             var row = document.createElement('div');
