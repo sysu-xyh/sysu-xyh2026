@@ -41,6 +41,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1
 脚本会处理四处并做自检：profile 的 `dependencies`、`dsh.profile.bundles`、`node_modules` junction、`pnpm-lock.yaml` 残留路径；
 最后从 profile 目录做一次裸包名解析，输出 `OK [ 'apply' ]` 才算成功。
 
+> **四处缺一不可，尤其别漏 `dsh.profile.bundles`**：插件树是**按 `bundles` 的顺序**把每个 bundle 的 `cordis.patch.yml` 叠起来组合出来的。
+> 包只在 `dependencies` 里、不在 `bundles` 里，**不会报错、不会进启动报错列表、不留任何日志**——壁纸就是不出现。
+> 排查时先看 `bundles`，`import()` 成功不能证明它会加载（`reference/failure-modes.md` 第 8 条）。
+
 装完**普通方式重启一次** DSH，左下角会出现：
 
 ```

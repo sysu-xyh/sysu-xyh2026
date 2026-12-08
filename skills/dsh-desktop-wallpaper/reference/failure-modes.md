@@ -131,7 +131,36 @@ layer: false                      <- 但图层不在
 
 ---
 
-## 8. 拔掉可移动盘后壁纸消失
+## 8. 装了插件、依赖也解析得通，但壁纸完全不出现（**最容易被漏掉的一条**）
+
+**现象**：重启后没有胶囊、没有图层，左下角什么都没有；但**既不报错也不进启动报错列表**（不是 `entry did not activate`，是压根没这个 entry）。启动图（`window.__DSH_BOOT__` 或页面 `<script>`/`<link>` 列表）里**从来就没有** `@local/dsh-wallpaper-live/client.js&rev=...` 这一条。
+
+**判定**（不改动应用、不重启，30 秒内出结论）：
+
+```powershell
+$prof = "$env:DSH_HOME\profiles\desktop"
+(Get-Content "$prof\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).dsh.profile.bundles
+```
+
+列表里**看不到** `@local/dsh-wallpaper-live` → 就是这一条。注意此时 `dependencies` 里有它、`import()` 也 `OK`，所以"包能解析"**不能**证明它会加载。
+
+**原因**：`dsh.profile.bundles` 才是插件树的组合依据。`<app.asar>\dsh\node_modules\@deepseek-ai\dsh-app-boot\lib\index.js` 里的官方注释写明：Bundles 是 manifest 声明了 `"dsh": {"bundle": {"patch": "./cordis.patch.yml"}}` 的 npm 包，插件树就是**按 `dsh.profile.bundles` 的顺序**把每个 bundle 的 patch 列表依次应用到空条目列表上，最后再叠 profile 自己的 patch。
+
+所以这三个概念是三件事，缺一不可：
+
+| 位置 | 决定什么 | 缺了会怎样 |
+|---|---|---|
+| `dependencies` | 能不能 `import()` 到这个包 | `ERR_MODULE_NOT_FOUND` / `entry did not activate` |
+| `node_modules/@local/<pkg>` junction | 包文件在不在磁盘上可解析 | 同上，或指向断掉的路径 |
+| **`dsh.profile.bundles`** | **进不进插件树、加载器会不会加载它** | **静默不加载：不报错、无日志、无条目** |
+
+**对策**：把包名加进 `dsh.profile.bundles`（放在 `@deepseek-ai/dsh-web-app` 之后即可），然后**重启应用**。`scripts/install-plugin.ps1` 已包含这一步；手工装的话这是最容易漏的一步。
+
+> 排查顺序建议：先用上面那条命令看 `bundles`，再看 junction，最后才看 `import()`。反过来（先查 `import()`）会被 `OK` 误导，以为一切正常。
+
+---
+
+## 9. 拔掉可移动盘后壁纸消失
 
 **现象**：盘在时一切正常；拔盘重启后没有壁纸，也不报错（只是没有）。
 

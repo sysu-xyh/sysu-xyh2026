@@ -105,7 +105,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1
      ] } }
    }
    ```
-   > `dependencies` 与 `bundles` **两处都要有**：前者决定能否 import，后者决定是否进入插件树。
+   > `dependencies` 与 `bundles` **两处都要有**，而且它们管的是**不同的事**：
+   >
+   > | 位置 | 决定什么 | 缺了的表现 |
+   > |---|---|---|
+   > | `dependencies` | 能不能 `import()` 到这个包 | 启动报 `entry did not activate` |
+   > | `node_modules/@local/...` junction | 包文件在磁盘上可解析 | 同上 |
+   > | **`bundles`** | **进不进插件树、加载器会不会加载** | **静默不加载：不报错、无日志、无条目** |
+   >
+   > 原理：插件树是**按 `dsh.profile.bundles` 的顺序**，把每个 bundle 的 `cordis.patch.yml` 依次叠上去组合出来的。不在列表里的包不会进树，也就永远不加载 —— 所以"`import` 成功了"**不能**证明它会加载，别在这上面误判。详见 `reference/failure-modes.md` 第 8 条。
 3. 重建链接（旧的可能指向别处或是断的）：
    ```powershell
    $link = "$PROFILE\node_modules\@local\dsh-wallpaper-live"
@@ -114,13 +122,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1
    ```
 4. `PROFILE\pnpm-lock.yaml` 里若残留旧路径（如 `link:E:/.../plugin`）也替换成本地路径。
 
-**验收**（不改动应用、不重启）：
+**验收**（按顺序做，前三步都不改动应用、不重启）：
 
 ```powershell
-cd $PROFILE
+$prof = "$env:DSH_HOME\profiles\desktop"
+
+# 1) 进不进插件树 —— 最先查这一步，漏了 bundles 一切静默失败
+(Get-Content "$prof\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).dsh.profile.bundles
+# 期望：列表里能看到 '@local/dsh-wallpaper-live'
+
+# 2) 包文件可解析
+(Get-Item "$prof\node_modules\@local\dsh-wallpaper-live").Target
+# 期望：指向固定的本地插件目录
+
+# 3) 主机半边能 import
+cd $prof
 node -e "import('@local/dsh-wallpaper-live').then(m=>console.log('OK',Object.keys(m))).catch(e=>console.log('FAIL',e.code,e.message))"
 # 期望：OK [ 'apply' ]
 ```
+
+顺序很重要：**先查 `bundles`，再看 junction，最后才看 `import()`**。反过来会被"`OK [ 'apply' ]`"误导，以为一切正常。
 
 再用 Electron 本体复验（那才是应用真正的加载器）：
 
