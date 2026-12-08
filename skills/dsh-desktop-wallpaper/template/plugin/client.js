@@ -53,18 +53,56 @@ window.__ModuleLoader__.load({
         'rgba(4,6,11,' + n2(.08 * s) + ') 72%, rgba(4,6,11,' + n2(.40 * s) + ') 100%)}';
     }
 
+    // ---- composer strip: find it by ROLE, not by class name --------------------
+    // The dist CSS ships `_tabHost_123xe_164` / `_editor_61ozo_1`, but the app that
+    // actually runs renders a DIFFERENT build whose CSS-module names are
+    // `GRgSLq_card` / `an3WzG_composerSeat` / `an3WzG_composerStack`. Matching a hashed
+    // class is hopeless across builds, and a stylesheet rule loses to the app's
+    // `background:` shorthand plus node re-mounts anyway. So: locate the composer by its
+    // role, sample a few points inside it, walk the paint chain and stamp every ancestor
+    // that actually paints an opaque layer with an inline !important declaration.
+    var COMPOSER_ANCHORS = [
+      '[class*="composerSeat"]',
+      '[class*="composerStack"]',
+      '[class*="_composer"]',
+      '[class*="_editor_"]',
+      '[class*="_tabHost"]'
+    ];
+    var PAINT_ATTR = 'data-dsh-wp-painted';
+
+    // Computed background-color -> alpha in 0..1 ("transparent"/"rgba(…)" aware).
+    function alphaOf(color) {
+      if (!color || color === 'transparent') return 0;
+      var m = /^rgba?\(([^)]+)\)$/.exec(color);
+      if (!m) return 0;
+      var p = m[1].split(',');
+      if (p.length < 4) return 1;
+      var a = parseFloat(p[3]);
+      return isFinite(a) ? a : 1;
+    }
+
     function onCss(o) {
       return 'html,body{background:transparent !important}' +
         '[class*="_frame"]{background-color:rgba(27,27,28,' + n2(o.frame) + ') !important}' +
         '[class*="_sidebarCol"]{background-color:rgba(27,27,28,' + n2(o.sidebar) + ') !important}' +
         '[class*="_centerCol"]{background-color:rgba(21,21,23,' + n2(o.center) + ') !important}' +
-        // conversation footer: tabHost paints bg-base as a shorthand (which wins over
-        // token overrides), and dockScrim lays a 72% veil on top of the composer.
-        '[class*="_tabHost"]{background-color:rgba(21,21,23,' + n2(o.dock) + ') !important}' +
+        // conversation footer: `_tabHost_123xe_164:not(._float_*),._emptyTabHost_*` paints
+        // this strip with the SHORTHAND `background:var(--dsw-alias-bg-base)`. A shorthand
+        // at the same !important weight RESETS background-color, which is why a
+        // `background-color` rule here never showed up — the strip stayed at ~76% opacity
+        // behind the composer. Use the shorthand too, so the strip matches the editor box.
+        // :not(_float) mirrors the original selector, so a floating tab keeps its own paint.
+        '[class*="_tabHost"]:not([class*="_float"]){background:rgba(21,21,23,' + n2(o.dock) + ') !important}' +
+        '[class*="_emptyTabHost"]{background:rgba(21,21,23,' + n2(o.dock) + ') !important}' +
+        // dockScrim lays color-mix(bg-base 72%) + blur(6px) over the composer.
         '[class*="_dockScrim"]{background:rgba(5,7,12,' + n2(Math.min(1, o.dock + .16)) + ') !important;' +
-        'backdrop-filter:none !important}' +
+        'backdrop-filter:none !important;-webkit-backdrop-filter:none !important}' +
+        // The composer box itself: _editor_61ozo_1 reads --dsw-alias-bg-base, which is
+        // re-defined in an inner scope, so overriding :root alone never reached it.
+        // Paint the element directly instead of trusting the token.
+        '[class*="_editor_"]{background:rgba(21,21,23,' + n2(o.dock) + ') !important}' +
+        '.ProseMirror,[contenteditable="true"]{background:transparent !important}' +
         '[class*="_root"]{background-color:transparent !important}' +
-        '[class*="_emptyTabHost"]{background-color:transparent !important}' +
         ':root{--dsw-alias-bg-base:rgba(5,7,12,' + n2(Math.min(1, o.frame + .03)) + ') !important;' +
         '--dsw-alias-bg-layer-1:rgba(9,12,19,' + n2(Math.min(1, o.sidebar + .15)) + ') !important;' +
         '--dsw-alias-bg-layer-2:rgba(11,14,22,' + n2(Math.min(1, o.center + .36)) + ') !important}';
@@ -131,7 +169,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         var layer = null, layerStyle = null, onStyle = null, pillStyleEl = null, pill = null;
         var dock = null, panel = null, dockOpen = false, sliders = {}, saveTimer = null;
-        var video = null, poster = null, retryTimer = null, gestureHooked = false;
+        var video = null, poster = null, retryTimer = null, gestureHooked = false, healTimer = null, healLogged = false;
         var disposed = false, on = true, state = 'init';
 
         var cfgOpts = null;
@@ -148,6 +186,7 @@ window.__ModuleLoader__.load({
           opts = normOpts(opts);
           if (layerStyle) layerStyle.textContent = layerCss(opts);
           if (onStyle) onStyle.textContent = onCss(opts);
+          paintComposer();
           paint();
         }
 
@@ -162,6 +201,178 @@ window.__ModuleLoader__.load({
         function dropOnStyle() {
           if (onStyle && onStyle.parentNode) onStyle.parentNode.removeChild(onStyle);
           onStyle = null;
+        }
+
+        // Re-tint a CSS gradient so its opaque stops carry our alpha instead of the
+        // app's solid background colour. The composer's fade is
+        // `linear-gradient(color(srgb 0 0 0 / 0) 0px, rgb(21, 21, 23) 36px)`, so the
+        // shape (transparent -> tinted) survives while the tint becomes translucent.
+        function retint(img, color) {
+          return img.replace(/color\(\s*srgb[^)]*\)|rgba?\([^)]*\)/g, function (token) {
+            if (token.charAt(0) === 'c') {
+              return /\/\s*0(\.0*)?\s*\)$/.test(token) ? 'rgba(0,0,0,0)' : color;
+            }
+            var body = token.slice(token.indexOf('(') + 1, -1).split(/[,/]/).map(function (s) { return s.trim(); });
+            var al = body.length > 3 ? parseFloat(body[3]) : 1;
+            return !isFinite(al) || al <= 0.001 ? 'rgba(0,0,0,0)' : color;
+          });
+        }
+
+        // Paint the carrier layer, blank the layers stacked above it. The carrier's
+        // ORIGINAL gradient is cached on the node: computed style reflects our own last
+        // write, so re-tinting from it would decay the alpha to zero after a few passes.
+        function stamp(el, color, carrier) {
+          var cs = window.getComputedStyle(el);
+          if (carrier && !el.__dshWpImg) el.__dshWpImg = cs.backgroundImage;
+          var base = el.__dshWpImg && el.__dshWpImg !== 'none' ? el.__dshWpImg : null;
+          var img = carrier && base ? retint(base, color) : 'none';
+          var bg = !carrier ? 'transparent' : img === 'none' ? color : 'transparent';
+          if (el.style.getPropertyValue('background-color') !== bg ||
+            el.style.getPropertyValue('background-image') !== img) {
+            el.style.setProperty('background-color', bg, 'important');
+            el.style.setProperty('background-image', img, 'important');
+            el.style.setProperty('backdrop-filter', 'none', 'important');
+            el.style.setProperty('-webkit-backdrop-filter', 'none', 'important');
+          }
+          el.setAttribute(PAINT_ATTR, carrier ? 'carrier' : 'blank');
+        }
+
+        function paintComposer() {
+          if (!on) return;
+          var a = Number(opts && opts.dock);
+          if (!isFinite(a)) a = .2;
+          a = Math.max(0, Math.min(1, a));
+          var color = 'rgba(21,21,23,' + n2(a) + ')';
+
+          // 1) locate the composer band by role; 2) sample points inside it; 3) collect
+          // the layers that paint. Fully independent of build-specific class names.
+          var band = null;
+          for (var i = 0; i < COMPOSER_ANCHORS.length && !band; i++) {
+            var found = document.querySelectorAll(COMPOSER_ANCHORS[i]);
+            for (var j = 0; j < found.length; j++) {
+              var r = found[j].getBoundingClientRect();
+              if (r.width >= 120 && r.height >= 8) { band = r; break; }
+            }
+          }
+          var pts;
+          if (band) {
+            var cx = Math.round(band.left + band.width / 2);
+            var cy = Math.round(band.top + band.height / 2);
+            pts = [
+              [cx, Math.round(band.bottom - 18)],
+              [cx, Math.round(band.top + 16)],
+              [Math.round(band.left + 40), cy],
+              [Math.round(band.right - 40), cy]
+            ];
+          } else {
+            pts = [[Math.round(window.innerWidth / 2), window.innerHeight - 55],
+              [Math.round(window.innerWidth / 2), window.innerHeight - 120]];
+          }
+
+          // Only layers confined to the composer band may be re-tinted; a page-wide
+          // container in the ancestry must never get a background of ours.
+          var limit = band
+            ? { l: band.left - 24, t: band.top - 24, r: band.right + 24, b: band.bottom + 24 }
+            : null;
+          var layers = [];
+          for (var p = 0; p < pts.length; p++) {
+            var el = document.elementFromPoint(pts[p][0], pts[p][1]);
+            for (var k = 0; el && k < 12; k++, el = el.parentElement) {
+              if (layers.indexOf(el) >= 0) continue;
+              var cs = window.getComputedStyle(el);
+              if (alphaOf(cs.backgroundColor) <= 0.02 && cs.backgroundImage === 'none') continue;
+              if (limit) {
+                var er = el.getBoundingClientRect();
+                if (er.width > 0 && (er.left < limit.l || er.right > limit.r ||
+                  er.top < limit.t || er.bottom > limit.b)) continue;
+              }
+              layers.push(el);
+            }
+          }
+
+          // The BIGGEST layer carries the tint: it is the one that also covers the fade
+          // above the input box, and it does not depend on which sample point saw it
+          // first. Inner layers are blanked, otherwise two stacked 48% layers would
+          // composite to ~73%.
+          var carrier = -1, carrierArea = -1;
+          for (var q = 0; q < layers.length; q++) {
+            var qr = layers[q].getBoundingClientRect();
+            var area = qr.width * qr.height;
+            if (area > carrierArea) { carrierArea = area; carrier = q; }
+          }
+          var painted = 0;
+          for (var n = 0; n < layers.length; n++) {
+            stamp(layers[n], color, n === carrier);
+            painted++;
+          }
+          try {
+            window.__dshWallpaperComposer = {
+              count: painted,
+              color: color,
+              band: band ? [Math.round(band.left), Math.round(band.top), Math.round(band.width), Math.round(band.height)] : null,
+              layers: layers.map(function (e) { return String(e.className).slice(0, 40); }),
+              at: Date.now()
+            };
+          } catch (e) {}
+        }
+
+        // Undo every inline paint so switching the wallpaper off really restores the
+        // app's own opaque composer.
+        function clearComposer() {
+          var nodes = document.querySelectorAll('[' + PAINT_ATTR + ']');
+          for (var i = 0; i < nodes.length; i++) {
+            var st = nodes[i].style;
+            st.removeProperty('background-color');
+            st.removeProperty('background-image');
+            st.removeProperty('backdrop-filter');
+            st.removeProperty('-webkit-backdrop-filter');
+            nodes[i].removeAttribute(PAINT_ATTR);
+            try { delete nodes[i].__dshWpImg; } catch (e) {}
+          }
+        }
+
+        // Diagnostic that leaves a trace readable WITHOUT a devtools port: the
+        // composer's real paint chain goes to localStorage, which persists into the
+        // app's LevelDB. Read it back offline to learn which element still paints an
+        // opaque strip.
+        var DIAG_KEY = 'dsh.wallpaper.diag.v1';
+        function diag() {
+          try {
+            var vw = window.innerWidth, vh = window.innerHeight;
+            var pts = [
+              [Math.round(vw / 2), vh - 55],
+              [Math.round(vw / 2), vh - 120],
+              [Math.round(vw * 0.34), vh - 55]
+            ];
+            var samples = [];
+            for (var i = 0; i < pts.length; i++) {
+              var el = document.elementFromPoint(pts[i][0], pts[i][1]);
+              var chain = [];
+              for (var k = 0; el && k < 10; k++, el = el.parentElement) {
+                var cs = window.getComputedStyle(el);
+                var r = el.getBoundingClientRect();
+                chain.push({
+                  tag: el.tagName.toLowerCase(),
+                  cls: String(el.className || '').slice(0, 110),
+                  bg: cs.backgroundColor,
+                  img: cs.backgroundImage === 'none' ? '' : 'has-image',
+                  op: cs.opacity,
+                  rect: [Math.round(r.width), Math.round(r.height)]
+                });
+              }
+              samples.push({ at: pts[i], chain: chain });
+            }
+            window.localStorage.setItem(DIAG_KEY, JSON.stringify({
+              v: window.__dshWallpaperVersion,
+              on: on,
+              dock: opts && opts.dock,
+              center: opts && opts.center,
+              vw: vw, vh: vh,
+              paint: window.__dshWallpaperComposer || null,
+              samples: samples,
+              at: new Date().toISOString()
+            }));
+          } catch (e) {}
         }
 
         function paint() {
@@ -347,6 +558,7 @@ window.__ModuleLoader__.load({
           on = true;
           if (layer) layer.style.display = '';
           ensureOnStyle();
+          paintComposer();
           tryPlay('toggle-on');
         }
         function turnOff() {
@@ -355,6 +567,7 @@ window.__ModuleLoader__.load({
           if (video) { try { video.pause(); } catch (e) {} }
           if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
           dropOnStyle();
+          clearComposer();
           paint();
         }
 
@@ -421,6 +634,7 @@ window.__ModuleLoader__.load({
         function teardown() {
           disposed = true;
           if (retryTimer) clearInterval(retryTimer);
+          if (healTimer) { clearInterval(healTimer); healTimer = null; }
           dropOnStyle();
           if (video) { try { video.pause(); } catch (e) {} video.removeAttribute('src'); video.load(); }
           [layer, layerStyle, pillStyleEl, pill].forEach(function (el) {
@@ -434,6 +648,41 @@ window.__ModuleLoader__.load({
           if (!document.body) { setTimeout(start, 30); return; }
           build();
           ensurePill();
+          paintComposer();
+          // The strip nodes are re-created on conversation switches; keep stamping.
+          var rafPending = false;
+          var mo = new MutationObserver(function () {
+            if (rafPending) return;
+            rafPending = true;
+            requestAnimationFrame(function () {
+              rafPending = false;
+              paintComposer();
+            });
+          });
+          try { mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] }); } catch (e) {}
+          window.addEventListener('resize', paintComposer);
+          diag();
+          setInterval(diag, 3000);
+          // Self-heal: the app re-mounts the chat panes (and may drop our <style> tags)
+          // when a conversation is switched, so re-assert the rules every couple of
+          // seconds. If something already claimed the ids, we adopt it instead of
+          // fighting over it (that happens when the legacy CDP agent is also attached).
+          healTimer = setInterval(function () {
+            if (disposed || !on) return;
+            var mine = document.getElementById('dsh-live-wallpaper-on');
+            var ours = document.getElementById('dsh-live-wallpaper');
+            var livePill = document.getElementById('dsh-wp-dock');
+            if (livePill && livePill !== dock) { dock = livePill; }
+            if (!ours) { log('layer missing -> rebuilding'); layer = null; build(); }
+            else if (mine !== onStyle) {
+              if (mine) {
+                if (!healLogged) { healLogged = true; log('another painter owns the style tag; adopting it'); }
+                onStyle = mine; layer = ours;
+              } else ensureOnStyle();
+            }
+            if (!document.getElementById('dsh-wp-dock')) { dock = null; ensurePill(); }
+            paintComposer();
+          }, 2000);
         }
 
         if (document.readyState === 'loading') {
@@ -444,7 +693,10 @@ window.__ModuleLoader__.load({
 
         // NOTE: deliberately NO ctx.effect(teardown) here: the app releases this client
         // entry shortly after activation, and a teardown effect would remove the layer.
-        log('live wallpaper v1.8 installed; readyState = ' + document.readyState);
+        // leave a breadcrumb so the loaded/not-loaded question can be answered from the
+        // page (or a saved page dump) without the devtools port.
+        window.__dshWallpaperVersion = '2.3.0+carrier-cache';
+        log('live wallpaper v2.3 installed; readyState = ' + document.readyState);
       },
     };
   },
