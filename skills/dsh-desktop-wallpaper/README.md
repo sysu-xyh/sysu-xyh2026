@@ -83,7 +83,9 @@ wallpaper ON · live 3840x2160 (click)
   再把 `template/plugin/client.js` 里的 `VIDEO_URL` / `POSTER_URL` 指过去。
   服务没起时只显示静态封面（**降级必须保留**，别让它白屏或报错）。
 - **静态图**：直接把 data URL / 本地 URL 用作 `background-image`，不需要服务。
-- **透明度**：改 `client.js` 里的 `ON_CSS`（`_frame` / `_sidebarCol` / `_centerCol` 三个 alpha）。
+- **透明度**：不用改代码（1.7.0 起）。在插件的 `cordis.patch.yml` 里给条目加 `config`：
+  `frame / sidebar / center`（0–1，越小越透）和 `scrim`（暗压倍率，0–2）。
+  改完**关掉再打开窗口**生效，悬停左下角胶囊可看当前值。详见 `SKILL.md` 的“调透明度”。
 
 ## 三个最容易踩的坑（务必读）
 

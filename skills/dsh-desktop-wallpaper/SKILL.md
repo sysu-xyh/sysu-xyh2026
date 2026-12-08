@@ -179,6 +179,29 @@ html,body{background:transparent !important}
 
 这三个 alpha 越小越透（文字对比度越低）。改完刷新页面即生效。
 
+### 调透明度（插件 1.7.0 起不用改代码）
+
+三个 alpha 和暗压倍率都做成了**配置项**，写在 profile 的 `package.json` 里（`dsh.profile.bundles` 的 insert 项可以带 `config`）：
+
+```json
+"bundles": [...],
+// 或者写在插件自己的 cordis.patch.yml 里：
+- insert:
+    - id: dsh-wallpaper-live
+      name: '@local/dsh-wallpaper-live'
+      config:
+        frame: 0.42     # 主框架不透明度   0 = 全透，1 = 全不透
+        sidebar: 0.40   # 侧栏
+        center: 0.34    # 中央对话栏
+        scrim: 1        # 壁纸上的暗压层倍率 0 = 不加暗压，2 = 加倍
+```
+
+- **值越小 → 壁纸越透**，但文字对比度越差；`frame` 掉到 0.2 以下时深色壁纸上的浅色文字会开始吃力。
+- `scrim` 是乘在壁纸上的暗压层：壁纸本身很亮（比如白天场景）时把它调到 `1.4`–`1.8`，文字立刻好读，代价是画面变闷。
+- 建议起点：想明显看见壁纸就用 `frame 0.30 / sidebar 0.28 / center 0.22`；想安静当背景就用 `0.55 / 0.52 / 0.45`。
+- 改完**关闭并重新打开窗口**（不是刷新页面）才生效：配置在插件激活时读入。悬停左下角胶囊会显示当前生效的四个值。
+- 实现：`client.js` 里 `DEFAULT_OPTS` 是默认值，`apply(ctx)` 开头 `normOpts(ctx.config)` 读入并 clamp（alpha 夹到 0–1，`scrim` 夹到 0–2，非法值回落默认），CSS 由 `layerCss(opts)` / `onCss(opts)` 现拼。
+
 ## 视频/图片怎么接进插件（素材来源见上一节）
 
 - 插件客户端只能拿 URL。若壁纸是视频，**放在本地 HTTP 服务上**（见 `optional/video-server/`，仅监听 `127.0.0.1:8787`，支持 Range 与 CORS）。
