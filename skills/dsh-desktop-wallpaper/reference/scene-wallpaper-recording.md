@@ -1,5 +1,15 @@
 # 从 scene 类壁纸得到循环视频（录制 + 周期检测 + 循环编码）
 
+> **一条命令跑完全部**（第 2–4 步已脚本化）：
+>
+> ```powershell
+> powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\record-scene-wallpaper.ps1 `
+>   -OutDir D:\dsh-wallpaper\assets -Seconds 16
+> ```
+>
+> 它会清场 → `ddagrab` 录制 → 灰度相关找周期 → 编码一个周期 → 输出首帧/末帧对比图 `seam-check.png`。
+> 本文其余部分是**为什么**要这么做，以及脚本里每个判断的实测依据。
+
 适用：工坊条目只有 `scene.pkg`（Wallpaper Engine 的 **scene** 工程），没有 mp4 可转码，
 而用户要的是「像视频壁纸那样动的背景」。
 
@@ -91,7 +101,18 @@ ffmpeg -v error -i capture.mp4 -vf "scale=192:108,format=gray" -f rawvideo -pix_
 然后对每个候选周期 `p`，比较 `frames[i]` 与 `frames[i+p]`（按 30 帧块取平均绝对差），
 取差值最小、且**足够长**的 `p`（避免拿到"1 帧差"这种噪声底）。
 
-实测数据（929 帧 / 16 秒的 scene 录制）：
+**两个必须自己算的坑（`record-scene-wallpaper.ps1` 已处理）**：
+
+1. **声明的帧率不是每帧真实时长**。同一个 16 秒母版，`ffprobe` 报 `avg_frame_rate 58.06`
+   但灰度提取出来是 **960 帧**——用 `1/58.06` 当步长，273 帧会被算成 4.70s，
+   而实际编码出来是 **4.55s**（60fps）。
+   正确做法：`frameStep = format.duration / frameCount`，再用 `period × frameStep` 换算秒数。
+2. **代价面是平的，精确并列会挑错**。实测最优 273 帧(0.390) 与 275 帧(0.391) 只差 0.001，
+   并列时排序可能选中"隐含帧率 60.4fps"的周期。
+   正确做法：取"落在最优 +10% 容差内"的候选集合（本例 66 个），
+   在其中优先选 **隐含帧率最接近标称采集帧率** 的那个。
+
+实测数据（929 帧声明 / 960 帧实际、16 秒的 scene 录制）：
 
 | 候选周期 | 秒 | 平均绝对差 | 判定 |
 |---|---|---|---|

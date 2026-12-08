@@ -221,6 +221,7 @@ Register-ScheduledTask -TaskName 'DSH Wallpaper Video Server' -Action $act -Trig
 | `scripts/install-plugin.ps1` | 仅安装插件 + 自检 |
 | `scripts/discover-wallpaper.ps1` | 定位本机（Steam 创意工坊）壁纸文件 + 取 WebAPI 元数据 |
 | `reference/getting-the-wallpaper.md` | 素材获取引导与合规注意（Agent 检查清单） |
+| `scripts/record-scene-wallpaper.ps1` | **一条命令**：清场 → ddagrab 录制 → 周期检测 → 编码循环 → 输出首末帧对比图 |
 | `reference/scene-wallpaper-recording.md` | **scene 类壁纸**：录制成可循环 1080p60 视频（清场、ddagrab、周期检测、防尾部冻结、换素材后重启 + `no-store`） |
 | `optional/video-server/wallpaper-server.mjs` | 本地视频服务（Range + CORS，仅 127.0.0.1） |
 | `optional/video-server/start-video-server-silent.vbs` | 静默启动包装（计划任务用） |
