@@ -72,7 +72,7 @@ wallpaper ON · live 3840x2160 (click)
 |---|---|---|
 | `*.mp4` / `*.webm`（Video 类壁纸） | ✅ | 本地 HTTP 服务 + `VIDEO_URL` |
 | 静态图（`preview.jpg` / Scene 预览） | ✅ | 直接作 `background-image` |
-| `scene.pkg`（Scene 类） | ❌ | 不是普通视频；取预览图做静态背景，或让用户改选视频类壁纸 |
+| `scene.pkg`（Scene 类） | ✅ 需录制 | 没有视频流（`PKGV0024` 里是纹理/网格/着色器）；用 GPU 桌面复制录下来 → 找天然周期 → 编码成循环视频，见 [reference/scene-wallpaper-recording.md](reference/scene-wallpaper-recording.md) |
 ## 壁纸内容怎么换
 
 - **视频**：用 `optional/video-server/` 起本地服务（仅监听 `127.0.0.1:8787`，支持 Range + CORS），

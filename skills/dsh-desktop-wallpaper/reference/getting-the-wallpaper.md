@@ -47,7 +47,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\discover-wallpaper
 
 - 静态图 → 直接用作 `background-image`，跳到第 4 步。
 - 视频 → 第 1-3 步 + 第 4 步。
-- scene 工程 → **无法直接当视频用**，只能从作者页面/工程预览图取静态图，或让用户改选视频类壁纸。
+- scene 工程 → **没有视频流可直接转码，但可以录制成循环视频**（Wallpaper Engine 在本机渲染，
+  用 GPU 桌面复制录制 → 找天然周期 → 编码 1080p60），完整流程见 **`scene-wallpaper-recording.md`**。
+  只有在"用户不接受录制"或"WE 无法在本机运行"时，才退回到"用预览图做静态背景 / 换视频类壁纸"。
 
 ---
 

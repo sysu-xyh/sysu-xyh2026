@@ -69,7 +69,10 @@ description: Use when someone wants an animated/live wallpaper, background video
    `POST https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/`，
    取 `title` / `tags` / `preview_url`（大图可加 `?imw=3840&imh=2160&ima=fit&impolicy=Letterbox`）。
    > 未登录状态下工坊页面里**没有直链**，别去抓网页找下载地址。
-6. `scene.pkg`（scene 类壁纸）不是普通视频，只能取预览图做静态背景，或让用户换视频类壁纸。
+6. `scene.pkg`（scene 类壁纸）**没有视频流**（`PKGV0024` 里是纹理/网格/着色器），但**不等于只能要静态图**：
+   用 GPU 桌面复制把它渲染出来的画面录下来，再找天然循环点、编码成 1080p60 循环视频即可。
+   完整流程见 **`reference/scene-wallpaper-recording.md`**（录制清场、`ddagrab` vs `gdigrab`、
+   周期检测实测数据、`fps=60` 防尾部冻结、`no-store` 缓存头）。
 
 详细检查清单与版权注意：`reference/getting-the-wallpaper.md`。
 
@@ -218,6 +221,7 @@ Register-ScheduledTask -TaskName 'DSH Wallpaper Video Server' -Action $act -Trig
 | `scripts/install-plugin.ps1` | 仅安装插件 + 自检 |
 | `scripts/discover-wallpaper.ps1` | 定位本机（Steam 创意工坊）壁纸文件 + 取 WebAPI 元数据 |
 | `reference/getting-the-wallpaper.md` | 素材获取引导与合规注意（Agent 检查清单） |
+| `reference/scene-wallpaper-recording.md` | **scene 类壁纸**：录制成可循环 1080p60 视频（清场、ddagrab、周期检测、防尾部冻结、换素材后重启 + `no-store`） |
 | `optional/video-server/wallpaper-server.mjs` | 本地视频服务（Range + CORS，仅 127.0.0.1） |
 | `optional/video-server/start-video-server-silent.vbs` | 静默启动包装（计划任务用） |
 | `reference/failure-modes.md` | 各失败方案的实测现象与判定方法 + **元教训 M1–M9**（做宿主内改动的方法论） |

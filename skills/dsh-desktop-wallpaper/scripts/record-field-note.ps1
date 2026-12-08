@@ -70,29 +70,59 @@ $skillRoot = Split-Path -Parent $here
 if (-not $Skill) { $Skill = Split-Path -Leaf $skillRoot }
 $notesDir = Join-Path $skillRoot 'reference\field-notes'
 
+# Windows PowerShell 5.1 reads a BOM-less script as ANSI, which mojibakes the Chinese
+# template literals below. Re-read this file as UTF-8 and rebuild the headings from there,
+# so the note is byte-identical no matter which shell invoked the script.
+# NOTE: everything in this block must stay ASCII - a full-width parenthesis (or any other
+# non-ASCII character) makes PS 5.1 fail to PARSE the whole script.
+$LP = [string][char]0xFF08   # full-width left parenthesis
+$RP = [string][char]0xFF09   # full-width right parenthesis
+# Chinese heading words live below as marker lines (no punctuation attached, so they survive
+# any mis-decoding); the headings themselves are assembled with $LP / $RP at runtime.
+#HEAD symptom=症状
+#HEAD repro=复现
+#HEAD cause=根因
+#HEAD fix=解法
+#HEAD verify=验证
+#HEAD scope=影响与适用边界
+#HEAD notrepro=_未记录 / not recorded_
+$H = @{}
+try {
+  $selfText = [System.IO.File]::ReadAllText($PSCommandPath, (New-Object System.Text.UTF8Encoding $false))
+  foreach ($m in [regex]::Matches($selfText, '(?m)^#HEAD ([a-z]+)=(.+?)\s*$')) {
+    $H[$m.Groups[1].Value] = $m.Groups[2].Value
+  }
+} catch {
+  # nothing else to do: the note then falls back to English headings
+}
+$lbl = {
+  param($key, $fallback)
+  if ($H.ContainsKey($key) -and $H[$key]) { $H[$key] + $LP + $fallback + $RP } else { $fallback }
+}
+
 # ---- reject machine-specific / secret content BEFORE writing anything -------------
 $body = @"
-## 症状（Symptom）
+## $( & $lbl "symptom" "Symptom" )
 
 $Symptom
 
-## 复现（Repro）
+## $( & $lbl "repro" "Repro" )
 
 $Repro
 
-## 根因（Cause）
+## $( & $lbl "cause" "Cause" )
 
 $Cause
 
-## 解法（Fix）
+## $( & $lbl "fix" "Fix" )
 
 $Fix
 
-## 验证（Verification）
+## $( & $lbl "verify" "Verification" )
 
 $Verification
 
-## 影响与适用边界（Scope）
+## $( & $lbl "scope" "Scope" )
 
 $Scope
 "@
@@ -134,7 +164,7 @@ $dshVersion = if ($env:DSH_VERSION) { $env:DSH_VERSION } else { 'unknown' }
 
 $reproBlock = if ($Repro) {
   (($Repro -split ';') | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object -Begin { $i = 1 } -Process { "$i. $_"; $i++ }) -join "`n"
-} else { '_未记录 / not recorded_' }
+} else { if ($H["notrepro"]) { $H["notrepro"] } else { "not recorded" } }
 
 $note = @"
 ---
@@ -147,27 +177,27 @@ dsh: $dshVersion
 tags: [$tagList]
 ---
 
-## 症状（Symptom）
+## $( & $lbl "symptom" "Symptom" )
 
 $Symptom
 
-## 复现（Repro）
+## $( & $lbl "repro" "Repro" )
 
 $reproBlock
 
-## 根因（Cause）
+## $( & $lbl "cause" "Cause" )
 
 $Cause
 
-## 解法（Fix）
+## $( & $lbl "fix" "Fix" )
 
 $Fix
 
-## 验证（Verification）
+## $( & $lbl "verify" "Verification" )
 
 $Verification
 
-## 影响与适用边界（Scope）
+## $( & $lbl "scope" "Scope" )
 
 $Scope
 "@
